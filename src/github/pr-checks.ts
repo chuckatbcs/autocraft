@@ -65,7 +65,7 @@ export type Overall = "success" | "failure" | "pending" | "none";
  * failure and rerun that run. A pending one keeps whether it started (`running`: a check run in progress, or a status whose
  * service reported it pending), waits for a deployment environment's approval (`waiting`) or is queued (`queued`), and a
  * pending check run its workflow run's id. A skipped one keeps its workflow run's id, which says a workflow ran at the head and
- * skipped the job. A pending check stored before `status` was read has none.
+ * skipped the job, only while no workflow run at the head is unfinished or failed (parseChecks). A pending check stored before `status` was read has none.
  */
 export type StoredCheck = { name: string; state: CheckState; conclusion?: string; run?: number; status?: "queued" | "running" | "waiting" };
 
@@ -203,6 +203,12 @@ function suitesOf(node: PrNode): Suite[] {
   return out;
 }
 
+/**
+ * Conclusions of a workflow run that did not work out. Such a run can have no job, so no check shows it (a startup failure). A
+ * cancelled run is not one: a newer run of its concurrency group replaces it, and its cancelled jobs are failed checks of their own.
+ */
+const FAILED_RUN: ReadonlySet<string> = new Set(["FAILURE", "STARTUP_FAILURE", "TIMED_OUT", "ACTION_REQUIRED", "STALE"]);
+
 /** Parses the repository object of a checks query; PRs that GitHub returned as null are left out. */
 export function parseChecks(repo: string, repository: Record<string, PrNode | null>): PrChecks[] {
   const out: PrChecks[] = [];
@@ -210,10 +216,17 @@ export function parseChecks(repo: string, repository: Record<string, PrNode | nu
     if (!node || typeof node.number !== "number") continue;
     const head = headCommit(node);
     const ctx = head?.statusCheckRollup?.contexts?.nodes ?? [];
-    const checks = ctx.filter((c) => c && !ownMergeCheck(c)).map(storedCheck);
     const suites = suitesOf(node);
     // Checks read for another commit, or workflow runs not yet finished at the head, are not "no CI": wait for them.
     const unsettled = !head || suites.some((x) => x.status !== "" && x.status !== "COMPLETED");
+    // A skipped job says the workflows left the head to its car only once every run ended and none failed, also after the settle
+    // bound dropped a stuck check.
+    const skipsCount = !unsettled && !suites.some((x) => FAILED_RUN.has(x.conclusion ?? ""));
+    const checks = ctx.filter((c) => c && !ownMergeCheck(c)).map(storedCheck).map((c) => {
+      if (c.state !== "skipped" || skipsCount) return c;
+      const { run: _run, ...rest } = c;
+      return rest;
+    });
     const overall = overallOf(checks.map((c) => c.state));
     out.push({
       repo, number: node.number, head_oid: node.headRefOid, state: node.state, is_draft: !!node.isDraft,
