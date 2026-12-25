@@ -129,6 +129,10 @@ test("a PR whose workflow runs skipped every job goes to the merge train; one no
   // A run that failed before it made a job shows no check: only its suite says so.
   assert.ok(waitsForCi(decided([job("gate")], "COMPLETED", [{ status: "COMPLETED", conclusion: "STARTUP_FAILURE", workflowRun: { databaseId: 8 } }])), "a workflow that failed to start is not skipped");
   assert.ok(!waitsForCi(decided([job("gate")], "COMPLETED", [{ status: "COMPLETED", conclusion: "CANCELLED", workflowRun: { databaseId: 8 } }])), "a replaced run holds nothing");
+  // GitHub returns a page of the head's runs and checks: a full one may leave out the run or check that failed.
+  const skippedRuns = Array.from({ length: 100 }, (_, i): Run => ({ status: "COMPLETED", conclusion: "SKIPPED", workflowRun: { databaseId: 10 + i } }));
+  assert.ok(waitsForCi(decided([job("gate")], "COMPLETED", skippedRuns)), "a full page of runs may lack a failed one");
+  assert.ok(waitsForCi(decided(Array.from({ length: 100 }, (_, i) => job(`job ${i}`)))), "a full page of checks may lack a failed one");
   // Past the settle bound a stuck check is dropped and the stored overall no longer counts (facts.ts settledSum).
   const settled = (suite: string): string => {
     const got = read([job("gate"), { ...bot, status: "IN_PROGRESS", conclusion: null }], suite);

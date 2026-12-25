@@ -15,6 +15,8 @@ import { listItems, loadChecks, saveChecks as saveCheckRows, SAVE_CHECKS_ROWS } 
 export { CHECKS_PER_QUERY };
 /** Check contexts read per PR head: a reading with this many may lack some. */
 const CONTEXTS_READ = 100;
+/** Workflow runs' check suites read per PR head, the newest: a reading with this many may lack some. */
+const SUITES_READ = 20;
 
 /**
  * Check contexts one checks query should read at most. GitHub gives up on a query after about 10 s; a context costs about 3 ms,
@@ -65,7 +67,8 @@ export type Overall = "success" | "failure" | "pending" | "none";
  * failure and rerun that run. A pending one keeps whether it started (`running`: a check run in progress, or a status whose
  * service reported it pending), waits for a deployment environment's approval (`waiting`) or is queued (`queued`), and a
  * pending check run its workflow run's id. A skipped one keeps its workflow run's id, which says a workflow ran at the head and
- * skipped the job, only while no workflow run at the head is unfinished or failed (parseChecks). A pending check stored before `status` was read has none.
+ * skipped the job, only while no workflow run at the head is unfinished or failed and the
+ * reading holds every run and check (parseChecks). A pending check stored before `status` was read has none.
  */
 export type StoredCheck = { name: string; state: CheckState; conclusion?: string; run?: number; status?: "queued" | "running" | "waiting" };
 
@@ -85,7 +88,7 @@ export function prChecksFields(numbers: number[]): string {
     pr${n}: pullRequest(number: ${n}) {
       number state isDraft headRefOid mergeable mergeStateStatus maintainerCanModify isCrossRepository
       commits(last: 1) { nodes { commit { oid
-        checkSuites(last: 20, filterBy: { appId: 15368 }) { nodes { status conclusion workflowRun { databaseId event workflow { name } } } }
+        checkSuites(last: ${SUITES_READ}, filterBy: { appId: 15368 }) { nodes { status conclusion workflowRun { databaseId event workflow { name } } } }
         statusCheckRollup { contexts(first: ${CONTEXTS_READ}) { nodes {
         __typename
         ... on CheckRun { name status conclusion checkSuite { workflowRun { databaseId } } }
@@ -220,8 +223,9 @@ export function parseChecks(repo: string, repository: Record<string, PrNode | nu
     // Checks read for another commit, or workflow runs not yet finished at the head, are not "no CI": wait for them.
     const unsettled = !head || suites.some((x) => x.status !== "" && x.status !== "COMPLETED");
     // A skipped job says the workflows left the head to its car only once every run ended and none failed, also after the settle
-    // bound dropped a stuck check.
-    const skipsCount = !unsettled && !suites.some((x) => FAILED_RUN.has(x.conclusion ?? ""));
+    // bound dropped a stuck check. A full reading may lack the run or check that failed.
+    const whole = ctx.length < CONTEXTS_READ && (head?.checkSuites?.nodes ?? []).length < SUITES_READ;
+    const skipsCount = whole && !unsettled && !suites.some((x) => FAILED_RUN.has(x.conclusion ?? ""));
     const checks = ctx.filter((c) => c && !ownMergeCheck(c)).map(storedCheck).map((c) => {
       if (c.state !== "skipped" || skipsCount) return c;
       const { run: _run, ...rest } = c;
