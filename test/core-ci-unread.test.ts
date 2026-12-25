@@ -132,6 +132,11 @@ test("a PR whose workflow runs skipped every job goes to the merge train; one no
   // GitHub returns a page of the head's runs and checks: a full one may leave out the run or check that failed.
   const skippedRuns = Array.from({ length: 100 }, (_, i): Run => ({ status: "COMPLETED", conclusion: "SKIPPED", workflowRun: { databaseId: 10 + i } }));
   assert.ok(waitsForCi(decided([job("gate")], "COMPLETED", skippedRuns)), "a full page of runs may lack a failed one");
+  // The query asks for 20 runs, `read` adds the first one: 19 more fill the page, 18 do not.
+  assert.ok(waitsForCi(decided([job("gate")], "COMPLETED", skippedRuns.slice(0, 19))), "a page of exactly 20 runs may lack a failed one");
+  const short = decided([job("gate")], "COMPLETED", skippedRuns.slice(0, 18));
+  assert.ok(!waitsForCi(short) && short.type !== "ask", `19 runs are the whole reading: ${short.type}: ${short.why}`);
+  assert.ok(waitsForCi(decided([job("gate", "NEUTRAL")])), "a neutral check is not a job the workflow skipped");
   assert.ok(waitsForCi(decided(Array.from({ length: 100 }, (_, i) => job(`job ${i}`)))), "a full page of checks may lack a failed one");
   // Past the settle bound a stuck check is dropped and the stored overall no longer counts (facts.ts settledSum).
   const settled = (suite: string): string => {

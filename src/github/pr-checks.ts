@@ -66,8 +66,8 @@ export type Overall = "success" | "failure" | "pending" | "none";
  * startup_failure, stale, action_required) and its workflow run's id, so a reader can tell a time-out or cancel from a
  * failure and rerun that run. A pending one keeps whether it started (`running`: a check run in progress, or a status whose
  * service reported it pending), waits for a deployment environment's approval (`waiting`) or is queued (`queued`), and a
- * pending check run its workflow run's id. A skipped one keeps its workflow run's id, which says a workflow ran at the head and
- * skipped the job, only while no workflow run at the head is unfinished or failed and the
+ * pending check run its workflow run's id. A skipped one (not a neutral one) keeps its workflow run's id, which says a workflow
+ * ran at the head and skipped the job, only while no workflow run at the head is unfinished or failed and the
  * reading holds every run and check (parseChecks). A pending check stored before `status` was read has none.
  */
 export type StoredCheck = { name: string; state: CheckState; conclusion?: string; run?: number; status?: "queued" | "running" | "waiting" };
@@ -143,6 +143,8 @@ export function storedCheck(c: Ctx): StoredCheck {
   if (c.__typename === "StatusContext") return state === "pending" ? { ...out, status: "running" } : out;
   if (state === "pending") out.status = c.status === "IN_PROGRESS" ? "running" : c.status === "WAITING" ? "waiting" : "queued";
   else if (state === "success") return out;
+  // A neutral check is stored as skipped too, but only a job the workflow skipped says the head was left to its car.
+  else if (state === "skipped" && c.conclusion !== "SKIPPED") return out;
   else if (state === "failure" && c.conclusion) out.conclusion = c.conclusion.toLowerCase();
   const run = c.checkSuite?.workflowRun?.databaseId;
   if (typeof run === "number") out.run = run;
