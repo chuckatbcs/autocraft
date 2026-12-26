@@ -465,9 +465,10 @@ export function fruitlessRestart(last: NonNullable<NonNullable<CiFacts["restart"
 
 /**
  * No check reported at the head (design 5.1): a reading at the head with no check, held pending with no check, or with checks
- * that were all skipped, which is what GitHub shows where no workflow ran (a conflicting PR runs none). A head with no reading
- * at all (`unread`) is not this: nothing is known of its CI yet. A repo with no CI reads green instead, and AutoCraft's build
- * and test (`build`) is never this.
+ * that were all skipped with no workflow run behind them, which is what GitHub shows where no workflow ran (a conflicting PR runs
+ * none). A head whose workflow runs skipped every job not on the repo's optional list reads green: its car tests it (ciSummary
+ * `carTests`). A head with no reading at all (`unread`) is not this: nothing is known of its CI yet. A repo with no CI reads
+ * green instead, and AutoCraft's build and test (`build`) is never this.
  */
 export function noCheckReported(ci: Pick<CiFacts, "state" | "total" | "build">): boolean {
   return !ci.build && (ci.state === "unreported" || (ci.total === 0 && ci.state === "pending"));
