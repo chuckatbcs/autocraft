@@ -204,6 +204,8 @@ test("a test that panicked and passed is no failure of the job; one that failed,
   const base = line("FAIL", "(1/9)", "c", "tests::base_red");
   assert.deepEqual(failing(base, line("SIGTERM", "(3/9)", "b", "tests::terms"), panicked("tests::terms"), line("PASS", "(6/9)", "a", "tests::terms")), ["tests::base_red", "tests::terms"]);
   assert.deepEqual(failing(base, line("PASS", "(3/9)", "a", "tests::aborts"), line("TRY 1 ABRT", "(───)", "b", "tests::aborts"), panicked("tests::aborts"), line("TRY 2 ABRT", "(8/9)", "b", "tests::aborts"), panicked("tests::aborts")), ["tests::aborts", "tests::base_red"]);
+  // Without capture a test's output follows its START line, and the job may stop before the result.
+  assert.deepEqual(failing(base, line("PASS", "(3/9)", "a", "tests::same"), "       START             b tests::same", panicked("tests::same")), ["tests::base_red", "tests::same"]);
   assert.deepEqual(failing(base, line("SIGTERM", "(3/9)", "b", "tests::terms"), line("TRY 1 FAIL", "(───)", "b", "tests::flaky"), line("TRY 2 PASS", "(4/9)", "b", "tests::flaky")), ["tests::base_red", "tests::terms"]);
 });
 
