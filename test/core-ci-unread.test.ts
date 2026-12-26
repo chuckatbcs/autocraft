@@ -118,12 +118,18 @@ test("a PR whose workflow runs skipped every job goes to the merge train; one no
     } })[0]!;
   const decided = (nodes: Node[], suite = "COMPLETED", more: Run[] = []): Next => {
     const got = read(nodes, suite, more);
-    return next(pr(at(120), ciSummary({ head: HEAD, stored: { head: HEAD, overall: got.overall, checks: got.checks }, optional: [], noCi: false, carTests: true, approvedRunsPending: false })));
+    return next(pr(at(120), ciSummary({ head: HEAD, stored: { head: HEAD, overall: got.overall, checks: got.checks }, optional: ["SonarCloud Code Analysis"], noCi: false, carTests: true, approvedRunsPending: false })));
   };
   const waitsForCi = (n: Next): boolean => n.type === "wait" && n.wait.kind === "ci";
   const batch = decided([job("gate"), job("lint"), bot]);
   assert.ok(!waitsForCi(batch) && batch.type !== "ask", `the car tests it: ${batch.type}: ${batch.why}`);
   assert.ok(waitsForCi(decided([bot])), "a review bot's skipped check is no workflow run");
+  // An app check on the optional list, ended or still running, is read as if it had not run.
+  for (const conclusion of ["SUCCESS", "FAILURE", null]) {
+    const app: Node = { __typename: "CheckRun", name: "SonarCloud Code Analysis", status: conclusion ? "COMPLETED" : "IN_PROGRESS", conclusion };
+    const n = decided([job("gate"), app]);
+    assert.ok(!waitsForCi(n) && n.type !== "ask", `an optional check that reads ${conclusion ?? "running"} holds nothing: ${n.type}: ${n.why}`);
+  }
   assert.ok(waitsForCi(decided([job("gate"), job("lint", null)])), "a job still to run is waited for");
   assert.ok(waitsForCi(decided([job("gate")], "QUEUED")), "a workflow run that has not reported its jobs yet is waited for");
   // A run that failed before it made a job shows no check: only its suite says so.

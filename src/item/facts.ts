@@ -907,8 +907,8 @@ export type StoredChecksRow = { head: string; overall: string; checks: StoredChe
  * they had not run. `unread`: no reading at this head (no row, or a row read at an older head). `unreported`: a reading at
  * this head where nothing ran, on a repo that has CI. `pending`: a check still runs, or runs we approved there have not
  * reported. `carTests`: a merge train car tests the head before it lands, so a head whose workflow runs all ended and skipped every
- * job reads green: the repo runs its CI on the cars only. `transient`: every failing check ended with a transient conclusion. The comparison with the default branch and
- * the fork-run facts are the caller's.
+ * job not on the optional list reads green: the repo runs its CI on the cars only. `transient`: every failing check ended with a
+ * transient conclusion. The comparison with the default branch and the fork-run facts are the caller's.
  */
 export function ciSummary(o: { head: string; stored: StoredChecksRow | null; optional: readonly string[]; noCi: boolean; approvedRunsPending: boolean; carTests?: boolean }): Pick<CiFacts, "head" | "state" | "total" | "running" | "failing" | "failingChecks" | "failingRunIds" | "transient"> {
   if (!o.stored || o.stored.head !== o.head) return { head: o.head, state: "unread", total: 0, running: 0, failing: [], failingChecks: [], failingRunIds: [], transient: false };
@@ -922,7 +922,7 @@ export function ciSummary(o: { head: string; stored: StoredChecksRow | null; opt
   if (failed.length || overall === "failure") state = "red";
   else if (running || o.approvedRunsPending || overall === "pending") state = "pending";
   else if (checks.some((c) => c.state === "success") || overall === "success") state = "green";
-  else if (o.carTests && o.stored.overall === "none" && checks.some((c) => c.state === "skipped" && c.run !== undefined)) state = "green";
+  else if (o.carTests && checks.some((c) => c.state === "skipped" && c.run !== undefined)) state = "green";
   else state = o.noCi ? "green" : "unreported";
   return {
     head: o.head, state, total: checks.length, running, failingChecks: failed.map((c) => c.name),
