@@ -26,7 +26,7 @@ const NEXTEST_RESULT = /^\s*([A-Z][A-Z0-9+\/ -]{0,30}?)\s+\[\s*[\d.]+m?s\]\s+(?:
 const NEXTEST_PASS = /^(?:(?:TRY \d+ )?(?:PASS|LEAK)|FLAKY \d+\/\d+)$/;
 const LIBTEST = /^\s*test (\S+)(?: - should panic)? \.\.\. (ok|FAILED)\b/;
 /** The line before the output of each test binary (cargo), or of each test (nextest without capture). */
-const BINARY = /^\s*(?:(?:Running|Doc-tests)\s+\S|(?:TRY \d+ )?START\s)/;
+const BINARY = /^\s*(?:(?:Running|Doc-tests)\s+\S|(?:TRY \d+ )?START\s+(?:\([^)]*\)\s+)?\S+\s+\S+\s*$)/;
 /** The line between the located lines kept and the tail, in a log that task/ci-logs.ts cut. */
 export const CUT_NOTE = "[... log cut: the lines above name where it failed; the end of the step follows ...]";
 /**
