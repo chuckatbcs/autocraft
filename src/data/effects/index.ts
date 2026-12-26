@@ -120,10 +120,11 @@ const followUpRank = (db: Db, e: Expression<unknown>) => {
  */
 export async function dueEffects(db: Db, now: string, limit: number, kinds: { only?: readonly Effect["kind"][]; not?: readonly Effect["kind"][]; had?: readonly number[] } = {}): Promise<EffectRow[]> {
   const q = queryDb(db);
-  // CASE, not AND: only a follow-up's payload is read.
-  const capped = sql<number>`CASE WHEN e.kind = 'open-issue' THEN 1 - coalesce(${kx.jsonBool(db, sql.ref("e.payload"), "$.regression")}, 0) ELSE 0 END`;
-  const rank = sql<number>`CASE WHEN e.kind = 'open-issue' THEN ${followUpRank(db, sql.ref("e.payload"))} ELSE 0 END`;
-  const since = sql<string>`CASE WHEN e.kind = 'open-issue' THEN e.next_at ELSE '' END`;
+  // CASE, not AND: only a follow-up's payload is read. A row the cap does not count has the same three keys as any other effect.
+  const payload = sql.ref("e.payload");
+  const capped = sql<number>`CASE WHEN e.kind = 'open-issue' THEN 1 - coalesce(${kx.jsonBool(db, payload, "$.regression")}, 0) ELSE 0 END`;
+  const rank = sql<number>`CASE WHEN ${capped} = 1 THEN ${followUpRank(db, payload)} ELSE 0 END`;
+  const since = sql<string>`CASE WHEN ${capped} = 1 THEN e.next_at ELSE '' END`;
   const rows = await q.all(q.k.selectFrom("main.effects as e").select(["e.id", "e.payload", "e.state", "e.tries", "e.next_at", "e.created_at", "e.done_at", "e.error", "e.result"])
     .where("e.state", "=", "pending").where("e.next_at", "<=", now)
     .$if(kinds.only !== undefined, (b) => b.where(kx.inList(db, "e.kind", [...kinds.only!], "text")))

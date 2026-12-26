@@ -411,13 +411,16 @@ test("follow-ups that wait for the daily cap hold back neither other effects nor
     return { ok: true as const, result: { number: 30, url: "u" } };
   };
   const mediums = Array.from({ length: 10 }, (_, i) => issue(i + 1, `medium-${i}`, "medium"));
-  await enqueue(db, [...mediums, issue(20, "high", "high"), { item: { repo: ITEM.repo, number: 21 }, as: null, key: "c", kind: "comment", body: "hi" } as Effect], AT);
+  const regression = { ...issue(21, "regression", "high"), blocking: true, regression: true };
+  await enqueue(db, [...mediums, issue(20, "high", "high"), regression, { item: { repo: ITEM.repo, number: 21 }, as: null, key: "c", kind: "comment", body: "hi" } as Effect], AT);
   // Each run has the time for one row.
   const run = async () => await runOutbox(db, AT, { send, limit: 5, atOnce: 1, timeUp: async () => true });
   await run();
-  assert.deepEqual(sent, ["comment"], "the comment goes before every follow-up");
+  assert.deepEqual(sent, ["regression"], "a finding the cap does not count keeps its place before the item's newer comment");
   await run();
-  assert.deepEqual(sent, ["comment", "high"], "then the high one, which the others wait for");
+  assert.deepEqual(sent, ["regression", "comment"], "the comment goes before every follow-up under the cap");
+  await run();
+  assert.deepEqual(sent, ["regression", "comment", "high"], "then the high one, which the others wait for");
   await tdb.close();
 });
 

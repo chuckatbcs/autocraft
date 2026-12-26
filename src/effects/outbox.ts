@@ -134,8 +134,8 @@ type Tally = { /** The ids of the rows sent, kept while a run goes on for the `e
 
 /**
  * Sends the due effects, each claimed first (a lease on next_at) so overlapping runs send a row once. Up to `atOnce` items'
- * effects go out at the same time, each item's one after another in id order; an item whose older effect another run holds
- * waits for it (dueEffects). A write GitHub's budget or rate limit held back stays pending until the limit frees and counts no
+ * effects go out at the same time, each item's one after another in the order of dueEffects (id order, follow-ups under
+ * the daily cap last); an item whose older effect another run holds waits for it. A write GitHub's budget or rate limit held back stays pending until the limit frees and counts no
  * try. A thrown error is retried on the series; only the writer's explicit `retry: false` is final. A failure past the last
  * retry is an `effect-failed` history line; it never changes the item's state. After `budgetMs` it takes no new effect and
  * gives back the claims it did not send. `timeUp`, asked before each row after the run's first: once true, the run likewise
