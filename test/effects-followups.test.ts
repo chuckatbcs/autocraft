@@ -7,6 +7,7 @@ import { FollowUpCapError, followUpEffects, postMergeEffects, postMergeReviewDue
 import type { ItemRow } from "../src/item/contract.ts";
 import { insertTask, moveTask } from "../src/data/task/index.ts";
 import { addTrackedRepo, setRepoSwitches, writeSetting } from "../src/data/control/index.ts";
+import { claimEffects, dueEffects, releaseEffects } from "../src/data/effects/index.ts";
 import { enqueue, FOLLOW_UP_CAPPED, installEffectWriters, mayHaveSent, outboxBatch, runOutbox, sendEffect } from "../src/effects/outbox.ts";
 import { StoppedError } from "../src/agents/call.ts";
 import { sameDefect, type DupeReading } from "../src/effects/followup-dupes.ts";
@@ -413,6 +414,12 @@ test("follow-ups that wait for the daily cap hold back neither other effects nor
   const mediums = Array.from({ length: 10 }, (_, i) => issue(i + 1, `medium-${i}`, "medium"));
   const regression = { ...issue(21, "regression", "high"), blocking: true, regression: true };
   await enqueue(db, [...mediums, issue(20, "high", "high"), regression, { item: { repo: ITEM.repo, number: 21 }, as: null, key: "c", kind: "comment", body: "hi" } as Effect], AT);
+  // While another run sends the item's newer comment, its follow-up waits.
+  const newest = (await effectsOf(db, { repo: ITEM.repo, number: 21 })).at(-1)!;
+  const lease = "2026-11-29T10:10:00.000Z";
+  await claimEffects(db, [newest.id], AT, lease);
+  assert.ok(!(await dueEffects(db, AT, 50)).some((r) => r.effect.item.number === 21));
+  await releaseEffects(db, [newest], lease);
   // Each run has the time for one row.
   const run = async () => await runOutbox(db, AT, { send, limit: 5, atOnce: 1, timeUp: async () => true });
   await run();
