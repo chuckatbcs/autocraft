@@ -182,6 +182,23 @@ test("a complete read is known: the PR, the head, and each attempt of a check wi
   assert.deepEqual(broken(90, "/home/runner/work/x/x/"), broken(3, ""), "the same error reads the same on another line and machine");
 });
 
+test("a test that panicked and passed is no failure of the job; one that failed, or has no result, is", () => {
+  const E = "\u001b";
+  const nextest = (result: string, module: string, name: string) => `${E}[32;1m        ${result}${E}[0m [   0.335s] (301/366) ${E}[35;1mphotocraft-ui-egui${E}[0m ${E}[36m${module}${E}[0m${E}[36m::${E}[0m${E}[34;1m${name}${E}[0m`;
+  const panicked = (test: string) => `    thread '${test}' (13340) panicked at crates/ui-egui/src/dialogs/camera_raw_gpu.rs:270:9:\n    empty: the proxy has no pixels`;
+  const [gpu, points] = ["dialogs::camera_raw_gpu::gpu_tests", "tools::type_tool::traditional_points_tests"];
+  const tail = [
+    nextest("PASS", gpu, "off_by_refuses_an_empty_proxy"), panicked(`${gpu}::off_by_refuses_an_empty_proxy`),
+    "test health::tests::a_short_readback_is_refused - should panic ... ok", panicked("health::tests::a_short_readback_is_refused"),
+    // Two test binaries have a test of this name.
+    nextest("PASS", "tests", "it_opens"), nextest("FAIL", "tests", "it_opens"), panicked("tests::it_opens"),
+    nextest("FAIL", points, "a_typed_size_and_leading_store_traditional_points"), panicked(`${points}::a_typed_size_and_leading_store_traditional_points`),
+    panicked("tests::it_never_ended"),
+    "error: test run failed",
+  ].join("\n");
+  assert.deepEqual(failureOf("test", { steps: [{ job: "test", step: "Run tests", tail }] }).tests, ["tests::it_never_ended", "tests::it_opens", `${points}::a_typed_size_and_leading_store_traditional_points`]);
+});
+
 test("a broken, short or old answer is unknown, and none makes the read throw", async () => {
   const s = await setup();
   const { rows, sha } = await s.ride([s.entry(1, { "b.txt": "b\n" }), s.entry(2, { "c.txt": "c\n" }, 404)]);

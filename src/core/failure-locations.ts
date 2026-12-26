@@ -20,6 +20,9 @@ const PANIC = /panicked at (?:'.*?', |".*?", )?((?:[A-Za-z]:)?[^\s:'"]+\.rs):(\d
 const THREAD = /thread '([^'\n]*)'(?: \(\d+\))? panicked at /;
 const TEST_NAME = /^[A-Za-z_]\w*(::[A-Za-z_]\w*)*$/;
 const ERROR = /^\s*error(\[E\d+\])?:/;
+// A test's result: nextest's line for one that passed (`LEAK`: it passed and left a process behind), and libtest's own line.
+const NEXTEST_PASS = /^\s*(?:TRY \d+ )?(?:PASS|LEAK)\s+\[\s*[\d.]+m?s\]\s+(?:\(\s*\d+\/\s*\d+\)\s+)?\S+\s+(\S+)\s*$/;
+const LIBTEST = /^\s*test (\S+)(?: - should panic)? \.\.\. (ok|FAILED)\b/;
 /**
  * A runner's checkout prefix (`/home/runner/work/<repo>/<repo>/`, `D:\a\<repo>\<repo>\`), cut so the path is the repo's.
  * Only an absolute path has one: a relative path such as `crates/work/x/y/lib.rs` is already the repo's.
@@ -35,6 +38,23 @@ export function repoPath(raw: string): string | null {
   return p;
 }
 
+/**
+ * The tests these lines report as passed. A test that panics on purpose passes, and its output names the panic. Two test binaries can
+ * each have a test of one name, and a panic does not say whose it is: a name that also failed is left out.
+ */
+function passedTests(lines: Iterable<string>): Set<string> {
+  const passed = new Set<string>(), failed = new Set<string>();
+  for (const line of lines) {
+    const own = LIBTEST.exec(line);
+    const pass = own?.[2] === "ok" ? own[1] : NEXTEST_PASS.exec(line)?.[1];
+    const fail = own?.[2] === "FAILED" ? own[1] : NEXTEST.exec(line)?.[1];
+    if (pass) passed.add(pass);
+    if (fail) failed.add(fail);
+  }
+  for (const name of failed) passed.delete(name);
+  return passed;
+}
+
 /** The error and panic locations of a failure's log text, first seen first, without repeats; at most `max`. */
 export function failureLocations(text: string, max = Infinity): Location[] {
   return testLocations(text, max).places.map((l) => ({ file: l.file, line: l.line, what: l.what }));
@@ -43,7 +63,8 @@ export function failureLocations(text: string, max = Infinity): Location[] {
 /**
  * failureLocations with the panicking test's name (`main`, no test thread, and names that are no Rust path are null), and
  * whether more than `max` were named (`capped`). `byTest`: one place per named test and per location of an unnamed one, so two
- * tests that panic at one line are both kept (a comparison of failures needs every test; a trace needs every line once).
+ * tests that panic at one line are both kept (a comparison of failures needs every test; a trace needs every line once). The panic of a
+ * test that the log reports as passed is no failure; one of a test without a reported result is.
  */
 export function testLocations(text: string, max = Infinity, byTest = false): { places: TestLocation[]; capped: boolean } {
   const out: TestLocation[] = [];
@@ -60,11 +81,13 @@ export function testLocations(text: string, max = Infinity, byTest = false): { p
     out.push({ file, line: n, what, test });
   };
   let sinceError = Infinity;
-  for (const line of text.replace(ANSI, "").split(/\r?\n/)) {
+  const lines = text.replace(ANSI, "").split(/\r?\n/);
+  const passed = passedTests(lines);
+  for (const line of lines) {
     sinceError = ERROR.test(line) ? 0 : sinceError + 1;
     const p = PANIC.exec(line);
-    if (p) {
-      const name = THREAD.exec(line)?.[1] ?? null;
+    const name = p && (THREAD.exec(line)?.[1] ?? null);
+    if (p && !(name && passed.has(name))) {
       add(p[1]!, p[2]!, "panic", name && name !== "main" && TEST_NAME.test(name) ? name : null);
     }
     // A `-->` belongs to the diagnostic above it; only an error's counts (a warning names lines that compiled).
@@ -84,6 +107,9 @@ const LINE_SCAN = 2000;
 export function locatedLines(at: (i: number) => string, from: number, to: number, max: number): number[] {
   const out: number[] = [];
   const seen = new Set<string>();
+  // The log is untrusted: a line is cut before the regexes, so one huge line costs no more than LINE_SCAN characters.
+  const read = (i: number) => at(i).slice(0, LINE_SCAN).replace(ANSI, "");
+  const passed = passedTests((function* () { for (let i = from; i < to; i++) yield read(i); })());
   let lastError = -Infinity;
   const fresh = (raw: string, line: string): boolean => {
     const file = repoPath(raw);
@@ -93,12 +119,11 @@ export function locatedLines(at: (i: number) => string, from: number, to: number
     return true;
   };
   for (let i = from; i < to && seen.size < max; i++) {
-    // The log is untrusted: a line is cut before the regexes, so one huge line costs no more than LINE_SCAN characters.
-    const line = at(i).slice(0, LINE_SCAN).replace(ANSI, "");
+    const line = read(i);
     if (ERROR.test(line)) lastError = i;
     const p = PANIC.exec(line);
     if (p) {
-      if (fresh(p[1]!, p[2]!)) out.push(i);
+      if (!passed.has(THREAD.exec(line)?.[1] ?? "") && fresh(p[1]!, p[2]!)) out.push(i);
       continue;
     }
     const a = ARROW.exec(line);
