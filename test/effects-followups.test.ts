@@ -399,6 +399,28 @@ test("over the daily cap the higher severity is filed first and the rest wait fo
   await tdb.close();
 });
 
+test("follow-ups that wait for the daily cap hold back neither other effects nor the higher follow-ups behind them", async () => {
+  const tdb = await testDatabase();
+  const db = await tdb.open({ app: true });
+  await writeSetting(db, "core_v2", "1");
+  await writeSetting(db, "followup_daily_max", "1");
+  const issue = (number: number, title: string, severity: "high" | "medium") => ({ item: { repo: ITEM.repo, number }, as: null, key: `followup:${ITEM.repo}#${number}:a`, kind: "open-issue" as const, title, body: title, severity });
+  const sent: string[] = [];
+  const send = async (_db: Db, row: EffectRow) => {
+    sent.push(row.effect.kind === "open-issue" ? row.effect.title : row.effect.kind);
+    return { ok: true as const, result: { number: 30, url: "u" } };
+  };
+  const mediums = Array.from({ length: 10 }, (_, i) => issue(i + 1, `medium-${i}`, "medium"));
+  await enqueue(db, [...mediums, issue(20, "high", "high"), { item: { repo: ITEM.repo, number: 21 }, as: null, key: "c", kind: "comment", body: "hi" } as Effect], AT);
+  // Each run has the time for one row.
+  const run = async () => await runOutbox(db, AT, { send, limit: 5, atOnce: 1, timeUp: async () => true });
+  await run();
+  assert.deepEqual(sent, ["comment"], "the comment goes before every follow-up");
+  await run();
+  assert.deepEqual(sent, ["comment", "high"], "then the high one, which the others wait for");
+  await tdb.close();
+});
+
 test("follow-ups ahead that end as comments leave the day's room to the lower one", async () => {
   const tdb = await testDatabase();
   const db = await tdb.open({ app: true });
@@ -409,13 +431,14 @@ test("follow-ups ahead that end as comments leave the day's room to the lower on
   const send = async (_db: Db, row: EffectRow) => {
     const title = row.effect.kind === "open-issue" ? row.effect.title : "";
     sent.push(title);
+    if (sent.length === 1) return { ok: false as const, error: "GitHub is down", retry: true };
     return { ok: true as const, result: { number: 30, url: "u", ...(title === "high" && { commented: true }) } };
   };
   await enqueue(db, [issue(1, "medium", "medium"), issue(2, "high", "high")], AT);
   await runOutbox(db, AT, { send, atOnce: 1 });
-  assert.deepEqual(sent, ["high"]);
+  assert.deepEqual(sent, ["high"], "the high one is still to be sent, and could take the day's room");
   await runOutbox(db, "2026-11-29T11:00:00.000Z", { send });
-  assert.deepEqual(sent, ["high", "medium"], "sent the same day: the high one filed no issue");
+  assert.deepEqual(sent, ["high", "high", "medium"], "sent the same day: the high one filed no issue");
   await tdb.close();
 });
 
