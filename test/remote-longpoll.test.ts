@@ -70,21 +70,28 @@ describe("long-polling claims", async () => {
     const reply = claim(login, extra, signal);
     let answered = false;
     void reply.then(() => (answered = true), () => (answered = true));
-    for (const end = Date.now() + 20_000; !answered && !(await idleAt(login)); await sleep(20)) assert.ok(Date.now() < end, `${login}'s claim was not held within 20 s`);
+    // By a clock no test moves or stops.
+    for (const end = performance.now() + 20_000; !answered && !(await idleAt(login)); await sleep(20)) assert.ok(performance.now() < end, `${login}'s claim was not held within 20 s`);
     return { reply };
   };
   const state = async (id: number) => (await db.prepare("SELECT state FROM remote_calls WHERE id = ?").get(id) as { state: string }).state;
 
-  test("a held claim takes a call queued by another process within a second; a repeat of its request id gets the same lease", async () => {
+  test("a held claim takes a call queued by another process within a second; a repeat of its request id gets the same lease", async (t) => {
+    // The server's clock stands still until the call is queued, so the 5 s hold cannot end while a loaded machine gets there.
+    const real = Date.now.bind(Date);
+    let clock = real(), runsSince: number | null = null;
+    t.mock.method(Date, "now", () => clock + (runsSince === null ? 0 : real() - runsSince));
     const { reply: first } = await heldClaim("bob", { requestId: "longpoll-same-0001" });
     const again = claim("bob", { requestId: "longpoll-same-0001" });
     await sleep(100);
-    const at = Date.now();
+    clock += 100; // the hold the reply tells of
+    const at = performance.now();
     const id = await enqueue();
+    runsSince = real();
     const [a, b] = await Promise.all([first, again]);
     assert.equal(a.reply.lease?.id, id);
     assert.equal(b.reply.lease?.secret, a.reply.lease?.secret);
-    assert.ok(Date.now() - at < 4000, `answered ${Date.now() - at} ms after the call was queued, well before the 5 s hold ended`);
+    assert.ok(performance.now() - at < 4000, `answered ${performance.now() - at} ms after the call was queued, well before the 5 s hold ended`);
     assert.ok(a.held > 0, "the reply says how long it waited");
   });
 
